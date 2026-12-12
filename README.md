@@ -1,5 +1,8 @@
 # ym2413-rust
 
+> **Lineage:** ym2413-python → **ym2413-rust** · fixes start in ym2413-python and flow down by
+> merges · [family charter](https://github.com/alewman/emulator-lineage/blob/main/docs/charter.md)
+
 The Yamaha YM2413 (OPLL) FM sound chip, and the VRC7's DS1001 variant, transcribed from
 [ym2413-python](../ym2413-python) at `f88dccf` and proven equivalent to it: the same slot words,
 the same output pairs and the same state, for both variants. It is the Rust counterpart of the
