@@ -207,4 +207,4 @@ states.
 
 ## Branches
 
-`main` is the line. `docs-2026-12-22` holds the documentation pass of that date.
+`main` is the line; it includes the documentation pass of 2026-12-22.
