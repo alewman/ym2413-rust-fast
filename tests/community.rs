@@ -10,7 +10,7 @@
 //! account is about the VRC7 and the core applies it to the YM2413 too, the YM2413
 //! case is PROVISIONAL (T4) and says so.
 //!
-//! A transcription of `tests/test_community.py` (at f88dccf); parametrized cases are loops.
+//! A transcription of `tests/test_community.py` (at 49d8e43); parametrized cases are loops.
 //! The crate has no dependencies, so Python's two regular expressions are written out as small
 //! parsers (`row`, `sms_power_has`) that accept what the patterns accept. A skipped test prints
 //! why and returns (Rust's harness has no skip). The strict expected failure is

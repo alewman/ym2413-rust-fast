@@ -10,7 +10,7 @@
 //!
 //! Nothing here reads S4's capture files: that is rung 2b, not done (docs/validation.md).
 //!
-//! A transcription of `tests/test_measured.py` (at f88dccf); parametrized cases are loops.
+//! A transcription of `tests/test_measured.py` (at 49d8e43); parametrized cases are loops.
 //! Python's slices clamp at the ends and its negative indices count from the end; the helpers
 //! `slice` and `middle` keep those meanings where a test relies on them.
 

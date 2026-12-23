@@ -7,7 +7,7 @@
 //! C6). Tables III-1, III-2, III-5, III-6, III-7, III-8-2 and III-9 were read from
 //! the page images and typed here.
 //!
-//! A transcription of `tests/test_manual.py` (at f88dccf); parametrized cases are loops.
+//! A transcription of `tests/test_manual.py` (at 49d8e43); parametrized cases are loops.
 
 mod common;
 

@@ -5,7 +5,7 @@
 //! sources of its `docs/phase0.md`; its `docs/provenance.md` has each statement's chain.
 //! Nothing here differs between the YM2413 and the DS1001: what differs is in `variants.rs`.
 //!
-//! A transcription of ym2413-python's `tables.py` (at f88dccf): same names, same order, same
+//! A transcription of ym2413-python's `tables.py` (at 49d8e43): same names, same order, same
 //! comments. Where Rust forced a difference:
 //!
 //! - Python builds `LOG_SIN`, `EXP` and `KEY_SCALE_STEPS` at import from floating-point

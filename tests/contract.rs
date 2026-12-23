@@ -4,7 +4,7 @@
 //! Not a judge of the chip: these keep the core usable by sms-python and
 //! famicom-python as api.md describes it.
 //!
-//! A transcription of `tests/test_contract.py` (at f88dccf). Three tests are about Python
+//! A transcription of `tests/test_contract.py` (at 49d8e43). Three tests are about Python
 //! objects (a frozen dataclass, plain attributes, PyPy's 80-attribute limit); each keeps its
 //! place with the Rust counterpart of what it guards, said in its comment.
 

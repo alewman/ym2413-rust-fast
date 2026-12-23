@@ -16,7 +16,7 @@
 //! board's save-state walker can copy it out and back. `variant` is configuration
 //! and never changes.
 //!
-//! A transcription of ym2413-python's `opll.py` (at f88dccf): same names, same order, same
+//! A transcription of ym2413-python's `opll.py` (at 49d8e43): same names, same order, same
 //! comments. Where Rust forced a difference:
 //!
 //! - Python's integers are unbounded; here the state is `i32` (every value is far inside it: the
