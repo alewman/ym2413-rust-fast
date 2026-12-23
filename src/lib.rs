@@ -5,7 +5,7 @@
 //! program's source: its `docs/restart.md` has the rules. The names below are the
 //! whole public surface (its `docs/api.md`).
 //!
-//! A transcription of ym2413-python (`src/ym2413_python/` at f88dccf), module for module:
+//! A transcription of ym2413-python (`src/ym2413_python/` at 49d8e43), module for module:
 //! `opll.rs` is `opll.py`, `tables.rs` is `tables.py`, `variants.rs` is `variants.py`. The six
 //! names of Python's `__all__` are re-exported here; the modules are public too, because the
 //! reference's tests (and so this crate's) reach into `tables` and `variants`, and a board's

@@ -84,15 +84,14 @@ integers, exact, with no tolerance, and none is with a recording or another mode
 | 3 | the reference's 20 validation streams, both chips, on both cores | 40 of 40 identical, over 42,203,844 output words (compared as a hash of each batch) |
 | 4 | the reference's 30 faults, put into this code one at a time | 30 of 30 caught, by rung 1 and by rung 2 each on its own; rung 3 misses two |
 
-All four last ran in full on 2026-12-02 at `9efb845`, against ym2413-python `49d8e43`; only
-this README has changed since. `cargo test` and rung 3 ran again on 2026-12-22 (`44b592d`),
-same counts ([docs/status.md](docs/status.md)). Continuous integration runs rung 1 and lints.
+All four last ran in full on 2026-12-22, against ym2413-python `49d8e43`
+([docs/status.md](docs/status.md)). Continuous integration runs rung 1 and lints.
 
 ```console
 cargo test --release             # rung 1: seconds, needs nothing else
 scripts/fetch_ym2413python.sh    # the reference at its pinned commit, into external/
-scripts/rung2.sh                 # rungs 2 to 4 need the reference and a Python (PyPy is quickest)
-scripts/rung3.sh && scripts/rung4.sh
+scripts/ladder.sh                # format, lints, rungs 1 to 3; needs the reference and a Python (PyPy is quickest)
+scripts/ladder.sh --faults       # the same, then rung 4
 ```
 
 ## Where it sits in the family

@@ -7,14 +7,15 @@ they are: each one is agreement with ym2413-python at the pin below, or with ym2
 own tests. None adds evidence about a real chip; what the reference itself rests on is in
 its README, `docs/claims.md` and `docs/validation.md`.
 
-**All four checks ("rungs") pass.** They were last run in full on 2026-12-02 at `9efb845`
-(the re-run at the new pin; they first passed on 2026-11-13). Used by famicom-rust and
+**All four checks ("rungs") pass.** They were last run in full on 2026-12-22 by the new
+`scripts/ladder.sh --faults` (they first passed on 2026-11-13). Used by famicom-rust and
 famicom-rust-fast (the VRC7).
 
 ## Checks, with commit and date
 
 | Check | Command | Count | Commit, date |
 | --- | --- | --- | --- |
+| Format, lints, the save-state test and all four rungs | `scripts/ladder.sh --faults` | clean; 1 of 1; rung 1, 131 of 131 (130 test functions and the `PyRandom` check), none skipped; rung 2, 96 of 96; rung 3, 40 of 40; rung 4, 30 of 30 faults caught | the commit that added the script, the child of `2989a6b`, 2026-12-22 |
 | Rung 1 and the save-state test | `cargo test --release --features serde` | 131 passed in the five transcribed files (130 test functions and the `PyRandom` check), 1 in `tests/save_state.rs`, 0 failed (20 s with the build) | `44b592d`, 2026-12-22 |
 | Rung 3 | `scripts/rung3.sh` | 40 of 40 identical: 2,344,658 output pairs, 42,203,844 slot words | `44b592d`, 2026-12-22, reference `49d8e43` |
 | README example | extracted from the README into a new cargo project, with the README's git dependency line and again with a path dependency on this tree | builds and runs; its assertion holds; `note.wav` is byte for byte the file ym2413-python's README example writes | `44b592d`, 2026-12-22 |
@@ -23,9 +24,7 @@ famicom-rust-fast (the VRC7).
 | Rung 3 | `scripts/rung3.sh` | 40 of 40 identical | `9efb845`, 2026-12-02 |
 | Rung 4 | `scripts/rung4.sh` | 30 of 30 faults caught | `9efb845`, 2026-12-02 |
 
-Rungs 2 and 4 were not rerun on 2026-12-22 (the machine was heavily loaded). That is safe to
-rely on: `git diff 9efb845 44b592d` shows one file changed, `README.md`. The detail of each
-rung is in "How it was built" below.
+The detail of each rung is in "How it was built" below.
 
 A skip is not counted by cargo: the two tests that parse the NESdev wiki's file from a
 famicom-python checkout print `SKIPPED` (seen only with `-- --nocapture`) and pass when the
@@ -36,10 +35,13 @@ that day with `FAMICOM_PYTHON_DIR` and `SMS_PYTHON_DIR` naming the checkouts,
 Reference: ym2413-python `49d8e436c0d021fac183a9540c7282b4e1e653f5` (2026-12-02: the fixed
 `test_table_iii_6_modulation_index`, below; from the previous pin `67fdb1e` the core changed only
 in comments and SPDX headers. `67fdb1e` was `f88dccf` until the core's 2026-11-22
-history rewrite took its GPL harness out of every commit; the same code; the transcription's
-citations name `f88dccf`), cloned into the git-ignored
-`external/ym2413-python` (`scripts/fetch_ym2413python.sh`); its `reference/` directory was not
-opened (and is not in the clone). Run on Linux x86_64, rustc 1.93.1 (clippy 0.1.99 from the
+history rewrite took its GPL harness out of every commit; the same code. The module headers
+named `f88dccf` until 2026-12-22, and name `49d8e43` since: apart from docstrings and comments
+the reference's four modules, `helpers.py` and three of its five test files are the same
+program at both, and the changes in the other two, `test_manual.py` (the test above) and
+`test_community.py` (where it looks for sibling checkouts), are carried here), cloned into the
+git-ignored `external/ym2413-python` (`scripts/fetch_ym2413python.sh`); its `reference/`
+directory was not opened (and is not in the clone). Run on Linux x86_64, rustc 1.93.1 (clippy 0.1.99 from the
 rustup stable toolchain), the reference on PyPy 7.3.23 (Python 3.11.15, the `.venv-pypy` of a
 ym2413-python checkout beside this repository).
 
@@ -189,11 +191,6 @@ states.
 
 - The wasm32 build is untried; the library is plain `std` with no dependencies.
 - Speed: correct, not fast; a `-fast` fork is the place for a whole-sample path.
-- There is no single script that runs all four rungs (the family's other Rust repositories
-  have a `scripts/ladder.sh`); the four `scripts/rungN.sh` are run one after another.
-- `src/lib.rs` and the module headers name the reference as `f88dccf`, the commit first
-  transcribed (now `67fdb1e` after the reference's history rewrite); the pin is `49d8e43`
-  (`scripts/fetch_ym2413python.sh`). The core code of the three is the same.
 
 ## Upstream and downstream
 

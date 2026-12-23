@@ -41,7 +41,7 @@
 //!     SOFTWARE.
 //! ```
 //!
-//! A transcription of ym2413-python's `variants.py` (at f88dccf): same names, same order, same
+//! A transcription of ym2413-python's `variants.py` (at 49d8e43): same names, same order, same
 //! comments. Where Rust forced a difference:
 //!
 //! - `OPLLVariant` is a frozen dataclass in Python; here it is a struct whose two values,

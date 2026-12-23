@@ -8,7 +8,7 @@
 //! it changes the value, this test, and the spec's entry together. Every docstring
 //! starts with PROVISIONAL and names the item.
 //!
-//! A transcription of `tests/test_provisional.py` (at f88dccf). `rhythm_chip` and
+//! A transcription of `tests/test_provisional.py` (at 49d8e43). `rhythm_chip` and
 //! `two_operator_reference` come from `common::measured`, as Python imports them from
 //! `test_measured`.
 

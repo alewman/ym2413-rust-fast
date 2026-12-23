@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared by the tests: ways to drive the chip as a board would and to read it.
 //!
-//! A transcription of ym2413-python's `tests/helpers.py` (at f88dccf), plus two pieces the Rust
+//! A transcription of ym2413-python's `tests/helpers.py` (at 49d8e43), plus two pieces the Rust
 //! tests need that Python has built in or shares between its test files:
 //!
 //! - `PyRandom`: Python's `random.Random` (MT19937 with CPython's integer seeding,
