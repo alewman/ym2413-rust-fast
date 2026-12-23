@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Provenance
 
 Where this crate's code came from, and the licence of each source. Written 2026-11-25 by the
@@ -27,3 +28,24 @@ under the middle rule, emu2413's table) is recorded with its chain in ym2413-pyt
   predecessor (named in the README's history note only). No GPL or LGPL code, no quoted
   fragment of one, no function or variable name taken from one.
 - History: every commit by the family's handle; no third-party file was ever committed.
+
+## Notes since the audit
+
+- **2026-12-02.** The reference pin moved to ym2413-python `49d8e43` (the fixed
+  modulation-index test, carried into `tests/manual.rs`); from `67fdb1e` the reference's core
+  changed only in comments and licence header lines (docs/status.md).
+- **2026-12-22, the documentation pass.** The audit above is unchanged. README.md was
+  rewritten: the history note the audit refers to (the withdrawn predecessor and the withdrawn
+  Rust port made from it) is now the first paragraph of its "Licence and credits" section,
+  word for word (with the old README's sentence on what was not read joined to it), and
+  emu2413's MIT notice is reproduced there in full as before. No source
+  was opened to write this note but this repository and ym2413-python's documents.
+
+## Author respect
+
+This is respect for an author's wishes, tracked apart from licence. This crate takes nothing
+but ym2413-python, which was written under its `docs/restart.md` rule 7: an author who
+objects to AI use of their work is left out, even where the licence would allow it.
+ym2413-python's `docs/provenance.md` ("Author respect", and section 3) records how that was
+kept there. As far as that record shows, nothing from such an author, or built on their
+work, is in this crate.
