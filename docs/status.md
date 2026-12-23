@@ -1,7 +1,37 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Status
 
-2026-12-02 (re-run at the new pin; first passed 2026-11-13). **The ladder passes: all four rungs.** The crate is proven equivalent to
-ym2413-python at the pin below. Used by famicom-rust and famicom-rust-fast (the VRC7).
+Every check, its command, its count, and the commit and date it was measured. This repository
+is the Rust transcription of ym2413-python, the Python reference. Read the counts for what
+they are: each one is agreement with ym2413-python at the pin below, or with ym2413-python's
+own tests. None adds evidence about a real chip; what the reference itself rests on is in
+its README, `docs/claims.md` and `docs/validation.md`.
+
+**All four checks ("rungs") pass.** They were last run in full on 2026-12-02 at `9efb845`
+(the re-run at the new pin; they first passed on 2026-11-13). Used by famicom-rust and
+famicom-rust-fast (the VRC7).
+
+## Checks, with commit and date
+
+| Check | Command | Count | Commit, date |
+| --- | --- | --- | --- |
+| Rung 1 and the save-state test | `cargo test --release --features serde` | 131 passed in the five transcribed files (130 test functions and the `PyRandom` check), 1 in `tests/save_state.rs`, 0 failed (20 s with the build) | `44b592d`, 2026-12-22 |
+| Rung 3 | `scripts/rung3.sh` | 40 of 40 identical: 2,344,658 output pairs, 42,203,844 slot words | `44b592d`, 2026-12-22, reference `49d8e43` |
+| README example | extracted from the README into a new cargo project, with the README's git dependency line and again with a path dependency on this tree | builds and runs; its assertion holds; `note.wav` is byte for byte the file ym2413-python's README example writes | `44b592d`, 2026-12-22 |
+| Rung 1 | `scripts/rung1.sh` | 130 of 130 test functions, none skipped | `9efb845`, 2026-12-02 |
+| Rung 2 | `scripts/rung2.sh` | 96 of 96 identical | `9efb845`, 2026-12-02 |
+| Rung 3 | `scripts/rung3.sh` | 40 of 40 identical | `9efb845`, 2026-12-02 |
+| Rung 4 | `scripts/rung4.sh` | 30 of 30 faults caught | `9efb845`, 2026-12-02 |
+
+Rungs 2 and 4 were not rerun on 2026-12-22 (the machine was heavily loaded). That is safe to
+rely on: `git diff 9efb845 44b592d` shows one file changed, `README.md`. The detail of each
+rung is in "How it was built" below.
+
+A skip is not counted by cargo: the two tests that parse the NESdev wiki's file from a
+famicom-python checkout print `SKIPPED` (seen only with `-- --nocapture`) and pass when the
+file is absent, as in a clone on its own. The 2026-12-22 run above was such a run; run again
+that day with `FAMICOM_PYTHON_DIR` and `SMS_PYTHON_DIR` naming the checkouts,
+`tests/community.rs` printed no `SKIPPED` and its 12 tests passed.
 
 Reference: ym2413-python `49d8e436c0d021fac183a9540c7282b4e1e653f5` (2026-12-02: the fixed
 `test_table_iii_6_modulation_index`, below; from the previous pin `67fdb1e` the core changed only
@@ -71,11 +101,15 @@ has its own build directory.
 ## Speed
 
 `cargo run --release --example speed` (a YM2413, nine channels on ROM voices 1-9 at full volume,
-20 s of chip time): **about 80 to 120 times real time** on this machine, loaded (load average
-15-27 while measured; three runs gave 77x, 81x, 107x; an earlier run at lower load 122x).
+20 s of chip time): **about 80 to 120 times real time** on a shared Linux machine, loaded (load
+average 15-27 while measured; three runs gave 77x, 81x, 107x; an earlier run at lower load 122x).
 `scripts/speed_ref.py` runs the same set-up on ym2413-python under PyPy: 8.4x to 9.0x at the same
 time (its README says about 11x). Correct, not fast: the core computes slot by slot (T16), as the
 reference does.
+
+On 2026-12-22 at `44b592d`, load average above 40: two runs gave 65x and 90x, and
+`speed_ref.py` on the reference 3.9x and 4.2x. These are one machine under varying load, not
+a benchmark; the README gives the range 65 to 120.
 
 ## Suspected errors in the reference
 
@@ -155,3 +189,22 @@ states.
 
 - The wasm32 build is untried; the library is plain `std` with no dependencies.
 - Speed: correct, not fast; a `-fast` fork is the place for a whole-sample path.
+- There is no single script that runs all four rungs (the family's other Rust repositories
+  have a `scripts/ladder.sh`); the four `scripts/rungN.sh` are run one after another.
+- `src/lib.rs` and the module headers name the reference as `f88dccf`, the commit first
+  transcribed (now `67fdb1e` after the reference's history rewrite); the pin is `49d8e43`
+  (`scripts/fetch_ym2413python.sh`). The core code of the three is the same.
+
+## Upstream and downstream
+
+- Upstream: ym2413-python at `49d8e43`. Nothing is waiting to be carried down: ym2413-python
+  has changed only documents since (checked 2026-12-22).
+- Downstream: famicom-rust and famicom-rust-fast depend on this crate at `94df223` with the
+  `serde` feature (their `Cargo.toml` files, read 2026-12-22). From `94df223` to `44b592d`
+  `src/` changed only in comments and licence header lines
+  (`git diff 94df223 44b592d -- src`); the tests changed with the reference's fixed
+  modulation-index test. sms-rust, an unpublished machine, uses the crate by path.
+
+## Branches
+
+`main` is the line. `docs-2026-12-22` holds the documentation pass of that date.
