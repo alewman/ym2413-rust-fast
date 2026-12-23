@@ -1,91 +1,129 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ym2413-rust
 
-> **Lineage:** ym2413-python → **ym2413-rust** · fixes start in ym2413-python and flow down by
-> merges · [family charter](https://github.com/alewman/emulator-lineage/blob/main/docs/charter.md)
+> **Lineage:** ym2413-python → **ym2413-rust** · famicom-rust and famicom-rust-fast pin it ·
+> fixes start in ym2413-python and flow down by merges ·
+> [family charter](https://github.com/alewman/emulator-lineage/blob/main/docs/charter.md)
 
-The Yamaha YM2413 (OPLL) FM sound chip, and the VRC7's DS1001 variant, transcribed from
-[ym2413-python](../ym2413-python) at `f88dccf` and proven equivalent to it: the same slot words,
-the same output pairs and the same state, for both variants. It is the Rust counterpart of the
-family's restarted, document-built OPLL core.
+[![CI](https://github.com/alewman/ym2413-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/alewman/ym2413-rust/actions/workflows/ci.yml)
 
-`src/opll.rs`, `src/tables.rs` and `src/variants.rs` are ym2413-python's `opll.py`, `tables.py`
-and `variants.py` function for function, in the same order, with the same names and the same
-spec citations and CHOICE / PROVISIONAL labels. Nothing is redesigned; where Rust forced a
-difference the module header says what it is. The package is `ym2413-rust`, the crate `ym2413`;
-it has no dependencies and is not on crates.io (use it by git revision or by path). It is used
-by famicom-rust and famicom-rust-fast for the VRC7.
+The Yamaha YM2413, also called OPLL, is the FM synthesis sound chip of the Sega Mark III's FM
+Sound Unit and the Japanese Master System; Konami's VRC7 cartridge chip for the Famicom holds
+a cut-down relative, the DS1001. This repository is both in Rust, transcribed module by module
+from [ym2413-python](https://github.com/alewman/ym2413-python), the Python reference where the
+behaviour is defined, and checked to compute what it computes: the same words, samples, state.
 
-## Using the core
+**Choose this repository** for an OPLL in a Rust program. To learn the chip, or to see what
+is known about it and on what evidence, start with ym2413-python, which has the specification
+and the record of sources. There is no speed fork of this crate.
+
+## What works, and what does not
+
+**Works.** Everything the reference's core has, on both chips: the registers and write
+protocol, nine channels of two-operator FM (six heard on the DS1001), the YM2413's rhythm
+mode, the test register and reset. No dependencies; an optional `serde` feature serialises the
+chip for save states. It ran at 65 to 120 times real time on a shared, loaded machine.
+
+**Not here.** Everything after the chip's pins (converter, filtering, mix level): the machine's.
+No other emulator or model was run or read for this crate, and there is no whole-sample fast
+path. Version 0.1.0, not on crates.io: depend on it by git revision. wasm32 is untried.
+
+**Not known.** This repository adds no evidence about the real chips: every check compares it
+with ym2413-python, so it is as right as the reference and no more. The reference's limits
+carry over: no console recording is in hand, **the YM2413's fifteen built-in voices are an
+emulator's hand-tuned table, not a read-out of the chip**, and several behaviours are decisions.
+
+## A short example
+
+```toml
+[dependencies]
+ym2413-rust = { git = "https://github.com/alewman/ym2413-rust" }
+```
 
 ```rust
-use ym2413::{OPLL, YM2413, DS1001};
+use ym2413::{OPLL, YM2413};
 
-let mut chip = OPLL::new(YM2413);          // or OPLL::new(DS1001) for the VRC7
-for (register, value) in [(0x30, 0x30), (0x10, 0x20), (0x20, 0x17)] {
-    chip.write(0, register);                // latch an address
-    chip.write(1, value);                   // piano, full volume; F-number $120, block 3, key on
-    chip.run(84);
+fn main() -> std::io::Result<()> {
+    let mut chip = OPLL::new(YM2413);
+    for (register, value) in [(0x30, 0x30), (0x10, 0x20), (0x20, 0x17)] {
+        chip.write(0, register); // port 0: latch a register address
+        chip.write(1, value); // port 1: piano, full volume; F-number $120, block 3, key on
+        chip.run(84); // the 84 clocks Yamaha asks a program to wait after data
+    }
+    chip.run(3_579_545); // one second of the chip's clock
+    let samples = chip.take_samples(); // one number for each 72 clocks: 49,716 a second
+    assert_eq!((samples.len(), samples.iter().max()), (49_719, Some(&255)));
+
+    let bytes = 2 * samples.len() as u32; // a 44-byte WAV header: mono, 16 bits, 49,716 Hz
+    let mut wav = b"RIFF".to_vec();
+    wav.extend(&(36 + bytes).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(&49_716u32.to_le_bytes());
+    wav.extend(&(2 * 49_716u32).to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(&bytes.to_le_bytes());
+    wav.extend(samples.iter().flat_map(|&s| (64 * s as i16).to_le_bytes()));
+    std::fs::write("note.wav", wav)
 }
-chip.run(3_579_545);                        // one second of the chip's clock
-let pairs = chip.take_outputs();            // one (melody, rhythm) pair per 72 clocks
 ```
 
-ym2413-python's `docs/api.md` is the contract; [docs/status.md](docs/status.md) lists the Rust
-API a board uses. `chip.trace = Some(Vec::new())` records every slot's (melody word, rhythm
-word) in the chip's one's-complement form; `None` (the default) costs one branch a slot.
+`note.wav` is one second of built-in voice 3 (the piano) near 218 Hz, dying away: the digital
+output times 64, unfiltered, byte for byte the file ym2413-python's README example writes
+(compared 2026-12-22). `OPLL::new(DS1001)` is the VRC7's chip. The crate is `ym2413`; Rust 1.85.
 
-**Save states: the `serde` feature.** With `features = ["serde"]`, `OPLL` and `OPLLVariant` are
-`Serialize`/`Deserialize`, every field included, so a host's save state restores the chip
-exactly; `cargo test --features serde` checks that a chip saved half way through a stream
-carries on identically. Without the feature the crate has no dependencies.
+## How it is tested, and what each test proves
 
-## What is known, and how
+Four checks ("rungs"), each a script. They show that this crate is the reference in another
+language, not that either matches a chip: every comparison is of integers with the Python's
+integers, exact, with no tolerance, and none is with a recording or another model.
 
-Exactly what ym2413-python claims, no more: the core does what Yamaha's application manual says,
-reproduces what the openMSX project reports measuring on one real YM2413, and plays the
-DS1001's own instrument ROM as the NESdev wiki gives it. **No recording of a console is in
-hand, so nothing is claimed exact to a console.** The YM2413's fifteen built-in melodic voices
-are an emulator's hand-tuned table, not a dump. ym2413-python's README has the table of each
-behaviour's standing and its `docs/claims.md` the evidence. This crate adds only the proof that
-it computes what ym2413-python computes.
-
-ym2413-python was written from documents under its `docs/restart.md` rules; this crate was
-transcribed from ym2413-python alone, under the same rules. No GPL or LGPL source, no Nuked
-model and none of the withdrawn earlier cores were read; no closed-box model was run.
-
-## Status
-
-All four rungs pass. Results and exact commands: [docs/status.md](docs/status.md).
-
-| Rung | What | Result |
+| Rung | What runs | Passing shows |
 | --- | --- | --- |
-| 1 | ym2413-python's tests (contract, manual, measured, community, provisional), transcribed | 130 of 130, the strict expected failure kept as one |
-| 2 | Register-stream lockstep: 96 seeded scripts over both variants; every slot word, output pair, state and table compared byte for byte | 96 of 96 identical |
-| 3 | Every stream of ym2413-python's `validation/streams.py`, both variants | 40 of 40 identical |
-| 4 | ym2413-python's 30 seeded faults, broken the same way here | 30 of 30 caught |
+| 1 | the reference's own tests, transcribed (its 515 cases folded into 130 test functions, the one expected failure kept as one) | 130 of 130: this crate gives the answers those tests expect; where those answers came from is the reference's README |
+| 2 | 96 generated register scripts on both cores side by side, both chips: every output word, every sample, the whole state at checkpoints, the computed tables | 96 of 96 identical, over 8,349,361 samples |
+| 3 | the reference's 20 validation streams, both chips, on both cores | 40 of 40 identical, over 42,203,844 output words (compared as a hash of each batch) |
+| 4 | the reference's 30 faults, put into this code one at a time | 30 of 30 caught, by rung 1 and by rung 2 each on its own; rung 3 misses two |
 
-```text
-cargo test --release             # rung 1; needs nothing else (CI runs it with fmt and clippy)
-scripts/fetch_ym2413python.sh    # the reference at the pin into external/ (for rungs 2 to 4)
-scripts/rung1.sh
-scripts/rung2.sh [count] [seed] [steps]
-scripts/rung3.sh
-scripts/rung4.sh
-cargo run --release --example speed
+All four last ran in full on 2026-12-02 at `9efb845`, against ym2413-python `49d8e43`; only
+this README has changed since. `cargo test` and rung 3 ran again on 2026-12-22 (`44b592d`),
+same counts ([docs/status.md](docs/status.md)). Continuous integration runs rung 1 and lints.
+
+```console
+cargo test --release             # rung 1: seconds, needs nothing else
+scripts/fetch_ym2413python.sh    # the reference at its pinned commit, into external/
+scripts/rung2.sh                 # rungs 2 to 4 need the reference and a Python (PyPy is quickest)
+scripts/rung3.sh && scripts/rung4.sh
 ```
 
-## History
+## Where it sits in the family
 
-ym2413-python was rebuilt in November 2026. Its predecessor followed a GPL-licensed model's
-source code too closely to be published under the MIT licence, and was withdrawn, as was the
-Rust port made from it. The Python core is now written from manufacturer documents and hardware
-measurements under the rules in its `docs/restart.md`; this crate is transcribed from that
-rebuilt core alone.
+This is one of a family of emulators that keeps three versions of each part. The Python one
+is the specification, where hardware behaviour is defined and corrected; the Rust one (this)
+transcribes it line by line and must match it on every output word; the fast one makes that
+faster without changing a word (none exists for this chip). A wrong behaviour found here is
+reported to ym2413-python with a way to reproduce it, fixed there, and carried down. This
+crate follows ym2413-python `49d8e43`. [famicom-rust](https://github.com/alewman/famicom-rust)
+and [famicom-rust-fast](https://github.com/alewman/famicom-rust-fast) (the NES, for the VRC7)
+depend on it at `94df223`, which holds the same core code.
 
-## Licence
+## More to read
 
-MIT (`LICENSE`), like the reference. `src/variants.rs` also carries emu2413's MIT notice, for its
-instrument table used as data (ym2413-python's T1, T3 and U22), reproduced here:
+- [docs/status.md](docs/status.md): every check and count, the API, where Rust differs, speed.
+- [docs/provenance.md](docs/provenance.md): where each part came from and its licence.
+- The chip itself: ym2413-python's `docs/spec.md`, `docs/claims.md` and `docs/provenance.md`.
+
+## Licence and credits
+
+MIT (`LICENSE`), like the reference. ym2413-python was rebuilt in November 2026. Its
+predecessor followed a GPL-licensed model's source code too closely to be published under the
+MIT licence, and was withdrawn, as was the Rust port made from it. The Python core is now
+written from manufacturer documents and hardware measurements under the rules in its
+`docs/restart.md`; this crate is transcribed from that rebuilt core alone, under the same
+rules. No GPL or LGPL source, no Nuked model and none of the withdrawn earlier cores were
+read; no closed-box model was run. The sources are the reference's (Yamaha's manual, the
+openMSX project's measurements, the NESdev wiki; its README names each). `src/variants.rs`
+also carries emu2413's MIT notice, for its instrument table used as data
+(ym2413-python's T1, T3 and U22), reproduced here:
 
 ```text
 The MIT License (MIT)
