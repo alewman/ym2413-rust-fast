@@ -26,11 +26,11 @@ and the record of sources. This is the fast one; ym2413-rust is the plain one, t
 **Works.** Everything the reference's core has, on both chips: the registers and write
 protocol, nine channels of two-operator FM (six heard on the DS1001), the YM2413's rhythm
 mode, the test register and reset. No dependencies; an optional `serde` feature serialises the
-chip for save states. It ran at 65 to 120 times real time on a shared, loaded machine.
+chip for save states. What this fork gains, with numbers: docs/status.md.
 
 **Not here.** Everything after the chip's pins (converter, filtering, mix level): the machine's.
-No other emulator or model was run or read for this crate, and there is no whole-sample fast
-path. Version 0.1.0, not on crates.io: depend on it by git revision. wasm32 is untried.
+No other emulator or model was run or read for this crate. The quick way is for melody only: with
+percussion heard, a test bit set or the words kept, every slot runs in full. Version 0.1.0, not on crates.io: depend on it by git revision. wasm32 is untried.
 
 **Not known.** This repository adds no evidence about the real chips: every check compares it
 with ym2413-python, so it is as right as the reference and no more. The reference's limits
@@ -41,7 +41,7 @@ emulator's hand-tuned table, not a read-out of the chip**, and several behaviour
 
 ```toml
 [dependencies]
-ym2413-rust = { git = "https://github.com/alewman/ym2413-rust" }
+ym2413-rust-fast = { git = "https://github.com/alewman/ym2413-rust-fast" }
 ```
 
 ```rust
@@ -83,12 +83,12 @@ integers, exact, with no tolerance, and none is with a recording or another mode
 
 | Rung | What runs | Passing shows |
 | --- | --- | --- |
-| 1 | the reference's own tests, transcribed (its 515 cases folded into 130 test functions, the one expected failure kept as one) | 130 of 130: this crate gives the answers those tests expect; where those answers came from is the reference's README |
+| 1 | the reference's own tests, transcribed (its 515 cases folded into 130 test functions, the one expected failure kept as one), and this fork's quick way against its slow one | 132 of 132: this crate gives the answers those tests expect; where those answers came from is the reference's README |
 | 2 | 96 generated register scripts on both cores side by side, both chips: every output word, every sample, the whole state at checkpoints, the computed tables | 96 of 96 identical, over 8,349,361 samples |
 | 3 | the reference's 20 validation streams, both chips, on both cores | 40 of 40 identical, over 42,203,844 output words (compared as a hash of each batch) |
-| 4 | the reference's 30 faults, put into this code one at a time | 30 of 30 caught, by rung 1 and by rung 2 each on its own; rung 3 misses two |
+| 4 | the reference's 30 faults and thirteen for the quick way, put into this code one at a time | 43 of 43 caught by rung 1; rung 2 alone sees eleven of the thirteen |
 
-All four last ran in full on 2026-12-22, against ym2413-python `49d8e43`
+All four last ran in full on 2026-12-24, against ym2413-python `49d8e43`
 ([docs/status.md](docs/status.md)). Continuous integration runs rung 1 and lints.
 
 ```console
@@ -101,13 +101,13 @@ scripts/ladder.sh --faults       # the same, then rung 4
 ## Where it sits in the family
 
 This is one of a family of emulators that keeps three versions of each part. The Python one
-is the specification, where hardware behaviour is defined and corrected; the Rust one (this)
-transcribes it line by line and must match it on every output word; the fast one makes that
-faster without changing a word (none exists for this chip). A wrong behaviour found here is
+is the specification, where hardware behaviour is defined and corrected; the Rust one
+transcribes it line by line and must match it on every output word; the fast one (this) makes that
+faster without changing a word. A wrong behaviour found here is
 reported to ym2413-python with a way to reproduce it, fixed there, and carried down. This
 crate follows ym2413-python `49d8e43`. [famicom-rust](https://github.com/alewman/famicom-rust)
 and [famicom-rust-fast](https://github.com/alewman/famicom-rust-fast) (the NES, for the VRC7)
-depend on it at `94df223`, which holds the same core code.
+depend on ym2413-rust at `94df223`, whose core this fork answers to.
 
 ## More to read
 

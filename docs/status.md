@@ -142,7 +142,7 @@ reference does.
 
 On 2026-12-22 at `44b592d`, load average above 40: two runs gave 65x and 90x, and
 `speed_ref.py` on the reference 3.9x and 4.2x. These are one machine under varying load, not
-a benchmark; the README gives the range 65 to 120.
+a benchmark; ym2413-rust's README gives the range 65 to 120.
 
 ## Suspected errors in the reference
 
@@ -221,7 +221,7 @@ states.
 ## Open
 
 - The wasm32 build is untried; the library is plain `std` with no dependencies.
-- Speed: correct, not fast; a `-fast` fork is the place for a whole-sample path.
+- Speed: correct, not fast (this was ym2413-rust; what the fork adds is at the top).
 
 ## Upstream and downstream
 
