@@ -7,11 +7,9 @@
 > first. No optimisation has been made yet: until docs/status.md says otherwise, everything below
 > is ym2413-rust's own text.
 
-> **Lineage:** ym2413-python → **ym2413-rust** · famicom-rust and famicom-rust-fast pin it ·
+> **Lineage:** ym2413-python → ym2413-rust → **ym2413-rust-fast** ·
 > fixes start in ym2413-python and flow down by merges ·
 > [family charter](https://github.com/alewman/emulator-lineage/blob/main/docs/charter.md)
-
-[![CI](https://github.com/alewman/ym2413-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/alewman/ym2413-rust/actions/workflows/ci.yml)
 
 The Yamaha YM2413, also called OPLL, is the FM synthesis sound chip of the Sega Mark III's FM
 Sound Unit and the Japanese Master System; Konami's VRC7 cartridge chip for the Famicom holds
