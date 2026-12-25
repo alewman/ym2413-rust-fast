@@ -65,6 +65,14 @@ fn compare(seed: u64, steps: u32) {
             slow.run(some);
             clocks -= some;
         }
+        if r.below(4) == 0 {
+            // The quick one keeps its words for a while too, and no longer.
+            let some = r.below(5_000);
+            quick.trace = Some(Vec::new());
+            quick.run(some);
+            slow.run(some);
+            quick.trace = None;
+        }
         slow.trace = Some(Vec::new());
         assert!(
             state(&quick) == state(&slow),

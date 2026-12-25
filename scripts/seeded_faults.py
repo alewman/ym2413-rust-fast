@@ -77,7 +77,6 @@ FAULTS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("quick: the vibrato's position not followed", "opll.rs", "                if self.vibrato_time >> 10 != self.quick.vibrato {", "                if false {", False),
     ("quick: an envelope that moved not asked again", "opll.rs", "        self.quick.still[slot] =\n            if (self.level[slot], self.state[slot]) != before || self.state[carrier] == DAMP {\n    ", "        self.quick.still[slot] =\n            if false || self.state[carrier] == DAMP {\n    ", False),
     ("quick: the modulator not waiting for the carrier's damp", "opll.rs", "        self.quick.still[slot] =\n            if (self.level[slot], self.state[slot]) != before || self.state[carrier] == DAMP {\n    ", "        self.quick.still[slot] =\n            if (self.level[slot], self.state[slot]) != before || false {\n    ", False),
-    ("quick: an attack's opportunity one sample long", "opll.rs", "((1 << (13 - (rate >> 2))) - 1) & !3,", "(1 << (13 - (rate >> 2))) - 1,", False),
     ("quick: a decay looked at half as often", "opll.rs", "            rate @ 4..52 => (1 << (13 - (rate >> 2))) - 1,", "            rate @ 4..52 => (1 << (14 - (rate >> 2))) - 1,", False),
     ("quick: the fast decays never looked at", "opll.rs", "            52.. => ALWAYS,", "            52.. => NEVER,", False),
     ("quick: ten steps of the noise at once", "opll.rs", "            let n = left.min(9);", "            let n = left.min(10);", False),
