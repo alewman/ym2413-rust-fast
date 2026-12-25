@@ -1,5 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
-# ym2413-rust
+# ym2413-rust-fast
+
+> **The -fast fork of [ym2413-rust](https://github.com/alewman/ym2413-rust), forked at `4df0796`
+> on 2026-12-24.** Same crate library name (`ym2413`), same outputs, checked by the same
+> `scripts/ladder.sh`; only speed may change here. Behaviour is fixed upstream, in ym2413-python
+> first. No optimisation has been made yet: until docs/status.md says otherwise, everything below
+> is ym2413-rust's own text.
 
 > **Lineage:** ym2413-python → **ym2413-rust** · famicom-rust and famicom-rust-fast pin it ·
 > fixes start in ym2413-python and flow down by merges ·
