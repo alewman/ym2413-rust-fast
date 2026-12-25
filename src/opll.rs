@@ -669,10 +669,11 @@ impl OPLL {
                 self.variant.percussive_release_rate
             }
         } else if self.state[slot] == ATTACK {
-            // (An opportunity lasts four samples: the lowest two bits are ignored.)
+            // (An opportunity lasts four samples; the level moves in the first, and is so looked
+            // at in the other three.)
             let rate = self.effective_rate(slot, channel, self.attack_rate[slot]);
             return match rate {
-                4..48 => ((1 << (13 - (rate >> 2))) - 1) & !3,
+                4..48 => (1 << (13 - (rate >> 2))) - 1,
                 48..60 => ALWAYS,
                 _ => NEVER,
             };
