@@ -36,7 +36,7 @@
 //! - Booleans Python adds as integers (`melody_word < 0`, the cymbal bit) are cast to `i32`.
 
 use crate::tables::{
-    tables, CARRIER_SLOT, COPY_SLOT, ENVELOPE_PATTERNS, MODULATOR_SLOT, MULTIPLIER_X2,
+    tables, Tables, CARRIER_SLOT, COPY_SLOT, ENVELOPE_PATTERNS, MODULATOR_SLOT, MULTIPLIER_X2,
     SLOT_BASS_DRUM, SLOT_CHANNEL, SLOT_CYMBAL, SLOT_HI_HAT, SLOT_IS_CARRIER, SLOT_SNARE, SLOT_TOM,
     TREMOLO, TREMOLO_PERIOD, VIBRATO_PERIOD,
 };
@@ -213,7 +213,52 @@ pub struct OPLL {
     pub releases: [i32; 18],
     pub feedback: [i32; 9],
     pub rhythm_mode: i32,
+
+    /// (Fast.) What the registers and the settings above come to, for `run_quick`. Not state:
+    /// it is worked out again when it is not known.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    quick: Quick,
 }
+
+/// (Fast.) Per operator, what stands still between two writes. Two chips are equal whatever they
+/// have worked out, so these always are.
+#[derive(Debug, Clone)]
+struct Quick {
+    known: bool,
+    /// The phase step; with vibrato, at the vibrato's position `vibrato`.
+    step: [i32; 18],
+    vibrato: i32,
+    /// The attenuation from the volume, the total level and the key scaling.
+    steady: [i32; 18],
+    /// The envelope is not looked at while `counter & still` is not 0: nothing would change.
+    /// `ALWAYS`: at every sample; `NEVER`: until the next write.
+    still: [i32; 18],
+}
+
+/// `still` for an envelope that is looked at in every sample: no bit is set in both.
+const ALWAYS: i32 = 0;
+/// `still` for one that does not move: the counter has 24 bits, and `run_quick` keeps a 25th up.
+const NEVER: i32 = 1 << 24;
+
+impl Default for Quick {
+    fn default() -> Self {
+        Quick {
+            known: false,
+            step: [0; 18],
+            vibrato: 0,
+            steady: [0; 18],
+            still: [ALWAYS; 18],
+        }
+    }
+}
+
+impl PartialEq for Quick {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Quick {}
 
 impl OPLL {
     pub fn new(variant: OPLLVariant) -> Self {
@@ -261,6 +306,7 @@ impl OPLL {
             releases: [0; 18],
             feedback: [0; 9],
             rhythm_mode: 0,
+            quick: Quick::default(),
         };
         chip.reset();
         chip
@@ -274,6 +320,7 @@ impl OPLL {
     /// here is PROVISIONAL (T5, U3): no source says what the envelopes, phases,
     /// counters and noise register hold afterwards.
     pub fn reset(&mut self) {
+        self.quick.known = false;
         self.address = 0;
         self.registers = [0; 0x40];
         self.test = 0;
@@ -331,6 +378,7 @@ impl OPLL {
             self.address = value;
             return;
         }
+        self.quick.known = false;
         let mut address = self.address as usize;
         if address >= 0x40 {
             return; // PROVISIONAL (T7; spec 4.4): no source; ignored
@@ -487,8 +535,210 @@ impl OPLL {
         let total = self.clock_phase + clocks;
         let slots = total / CLOCKS_PER_CYCLE;
         self.clock_phase = total % CLOCKS_PER_CYCLE;
+        // (Fast.) No test bit, no words kept, and no percussion to be heard: what `run_quick`
+        // does. The DS1001 is so nearly always; its rhythm mode has no output.
+        if self.test == 0
+            && self.trace.is_none()
+            && (self.rhythm_mode == 0
+                || (self.variant.channels <= 6 && !self.variant.rhythm_output))
+        {
+            self.run_quick(slots);
+            return;
+        }
+        // (What `run_slot` moves, `quick` does not follow.)
+        self.quick.known = false;
         for _ in 0..slots {
             self.run_slot();
+        }
+    }
+
+    /// (Fast.) `slots` slots as `run_slot` does them, for a chip that plays melody only.
+    fn run_quick(&mut self, slots: u64) {
+        if !self.quick.known {
+            self.work_out();
+        }
+        let tables = tables();
+        let channels = self.variant.channels;
+        let mut left = slots;
+        while left != 0 {
+            let first = self.slot;
+            if first == 0 {
+                self.begin_sample();
+                if self.vibrato_time >> 10 != self.quick.vibrato {
+                    self.work_out_steps();
+                }
+            }
+            let end = CYCLES_PER_SAMPLE.min(first + left.min(18) as usize);
+            for (slot, &channel) in (first..end).zip(&SLOT_CHANNEL[first..end]) {
+                if channel < channels {
+                    self.quick_slot(slot, channel, tables);
+                }
+            }
+            let done = end - first;
+            self.shift_noise(done as u32);
+            left -= done as u64;
+            if end == CYCLES_PER_SAMPLE {
+                self.slot = 0;
+                self.melody.push(self.melody_sum);
+                self.rhythm.push(self.rhythm_sum);
+                self.melody_sum = 0;
+                self.rhythm_sum = 0;
+            } else {
+                self.slot = end;
+            }
+        }
+    }
+
+    /// One slot of a melodic channel: the envelope if it may move, the phase, the word.
+    #[inline(always)]
+    fn quick_slot(&mut self, slot: usize, channel: usize, tables: &Tables) {
+        if (self.counter | NEVER) & self.quick.still[slot] == 0 {
+            self.quick_envelope(slot, channel);
+        }
+        let phase = (self.phase[slot] + self.quick.step[slot]) & 0x7FFFF;
+        self.phase[slot] = phase;
+        let mut phase = phase >> 9;
+        if SLOT_IS_CARRIER[slot] {
+            phase += 2 * self.before_previous[channel];
+            let word = self.quick_operate(slot, phase, tables) >> 3;
+            self.melody_sum += word + (word < 0) as i32;
+        } else {
+            let feedback = self.feedback[channel];
+            let previous = self.previous[channel];
+            if feedback != 0 {
+                phase += (previous + self.before_previous[channel]) >> (8 - feedback);
+            }
+            let value = self.quick_operate(slot, phase, tables);
+            self.before_previous[channel] = previous;
+            self.previous[channel] = value;
+        }
+    }
+
+    /// `operate`, its attenuation worked out before but for the envelope and the tremolo.
+    #[inline(always)]
+    fn quick_operate(&self, slot: usize, phase: i32, tables: &Tables) -> i32 {
+        let level = self.level[slot];
+        if level >= QUIET {
+            return 0;
+        }
+        let mut attenuation = self.quick.steady[slot] + level;
+        if self.tremolo_on[slot] != 0 {
+            attenuation += self.tremolo;
+        }
+        // (The second quarter reads the first backwards: bit 8 as eight ones.)
+        let index = (phase ^ ((phase << 23) >> 31)) & 0xFF;
+        let x = tables.log_sin[index as usize] + (attenuation.min(BOTTOM) << 4);
+        let value = (tables.exp[((x & 0xFF) ^ 0xFF) as usize] + 1024) >> (x >> 8);
+        if phase & 0x200 == 0 {
+            value
+        } else if self.half_sine[slot] != 0 {
+            !0
+        } else {
+            !value
+        }
+    }
+
+    /// `step_envelope`, and when it has to be asked again.
+    #[inline(never)]
+    fn quick_envelope(&mut self, slot: usize, channel: usize) {
+        let before = (self.level[slot], self.state[slot]);
+        self.step_envelope(slot, channel);
+        let carrier = CARRIER_SLOT[channel];
+        self.quick.still[slot] =
+            if (self.level[slot], self.state[slot]) != before || self.state[carrier] == DAMP {
+                // It moved: the next sample may find another state. In damp the modulator's phase
+                // waits for the carrier's end.
+                ALWAYS
+            } else {
+                self.still(slot, channel)
+            };
+    }
+
+    /// While `counter & this` is not 0, `step_envelope` leaves the operator as it is: `level` and
+    /// `state` are those a step has just left alone.
+    fn still(&self, slot: usize, channel: usize) -> i32 {
+        let rate = if self.key[slot] == 0 && self.releases[slot] != 0 {
+            if self.level[slot] == BOTTOM {
+                return NEVER;
+            }
+            if (self.registers[0x20 + channel] >> 5) & 1 != 0 {
+                self.variant.sustained_release_rate
+            } else if self.sustained[slot] != 0 {
+                self.release_rate[slot]
+            } else {
+                self.variant.percussive_release_rate
+            }
+        } else if self.state[slot] == ATTACK {
+            // (An opportunity lasts four samples: the lowest two bits are ignored.)
+            let rate = self.effective_rate(slot, channel, self.attack_rate[slot]);
+            return match rate {
+                4..48 => ((1 << (13 - (rate >> 2))) - 1) & !3,
+                48..60 => ALWAYS,
+                _ => NEVER,
+            };
+        } else if self.state[slot] == DECAY {
+            self.decay_rate[slot]
+        } else if self.state[slot] == SUSTAIN {
+            if self.sustained[slot] != 0 || self.level[slot] == BOTTOM {
+                return NEVER;
+            }
+            self.release_rate[slot]
+        } else {
+            return ALWAYS;
+        };
+        match self.effective_rate(slot, channel, rate) {
+            rate @ 4..52 => (1 << (13 - (rate >> 2))) - 1,
+            52.. => ALWAYS,
+            _ => NEVER,
+        }
+    }
+
+    /// After a write: every operator's step and steady attenuation; the envelopes are asked anew.
+    #[inline(never)]
+    fn work_out(&mut self) {
+        self.work_out_steps();
+        let tables = tables();
+        for (slot, &channel) in SLOT_CHANNEL.iter().enumerate() {
+            let high = self.registers[0x20 + channel] as usize;
+            let top = ((high & 1) << 3) | (self.registers[0x10 + channel] >> 5) as usize;
+            self.quick.steady[slot] = self.base[slot]
+                + tables.key_scale_steps[self.key_scale[slot] as usize][(high >> 1) & 7][top];
+        }
+        self.quick.still = [ALWAYS; 18];
+        self.quick.known = true;
+    }
+
+    /// The phase steps, at the vibrato's position now (`step_phase`).
+    #[inline(never)]
+    fn work_out_steps(&mut self) {
+        let position = self.vibrato_time >> 10;
+        self.quick.vibrato = position;
+        for (slot, &channel) in SLOT_CHANNEL.iter().enumerate() {
+            let high = self.registers[0x20 + channel] as i32;
+            let f_number = self.registers[0x10 + channel] as i32 | ((high & 1) << 8);
+            let block = (high >> 1) & 7;
+            let multiplier = self.multiplier[slot];
+            self.quick.step[slot] = if self.vibrato_on[slot] != 0 {
+                let offset =
+                    self.variant.vibrato_offsets[(f_number >> 6) as usize][position as usize];
+                (((2 * f_number + offset) * multiplier) << block) >> 2
+            } else {
+                ((f_number * multiplier) << block) >> 1
+            };
+        }
+    }
+
+    /// The noise register `slots` steps on, up to nine at once: so long none of the bits that
+    /// come in is one that a later step looks at.
+    #[inline(always)]
+    fn shift_noise(&mut self, slots: u32) {
+        let mut left = slots;
+        while left != 0 {
+            let n = left.min(9);
+            let noise = self.noise;
+            let new = (noise ^ (noise >> 14)) & ((1 << n) - 1);
+            self.noise = (noise >> n) | (new << (23 - n));
+            left -= n;
         }
     }
 
@@ -503,6 +753,15 @@ impl OPLL {
         let melody = std::mem::take(&mut self.melody);
         let rhythm = std::mem::take(&mut self.rhythm);
         melody.into_iter().zip(rhythm).collect()
+    }
+
+    /// (Fast.) The last sample finished since the last take, if any; the others are dropped, and
+    /// the memory is kept: `take_outputs().last()` without two lists made anew a sample.
+    pub fn take_last(&mut self) -> Option<(i32, i32)> {
+        let last = self.melody.last().copied().zip(self.rhythm.last().copied());
+        self.melody.clear();
+        self.rhythm.clear();
+        last
     }
 
     /// The same samples as one number each: melody plus rhythm (T6).
