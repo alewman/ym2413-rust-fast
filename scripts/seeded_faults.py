@@ -18,6 +18,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +27,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "external" / "faults"
 STABLE = Path.home() / ".rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin"
+
+# Seconds the tests of one copy may take, its build included; they need under a minute.
+TESTS_LIMIT = 900
+HUNG = "rung 1, a test without end"
 
 # Rung 1's test files, named as the reference's.
 RUNG1 = {
@@ -140,19 +145,29 @@ def judge(copy: Path) -> tuple[bool, set[str]]:
         return False, set(RUNG1.values()) | {"rung 2", "rung 3"}
     # stderr (cargo's "Running tests/x.rs") merged into stdout in order, so each result line
     # follows the header of its file
-    tests = subprocess.run(
+    tests = subprocess.Popen(
         ["nice", "cargo", "test", "--release", "--no-fail-fast", "--tests"],
         cwd=copy, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        check=False,
+        start_new_session=True,
     )  # fmt: skip
+    hung = False
+    try:
+        said, _ = tests.communicate(timeout=TESTS_LIMIT)
+    except subprocess.TimeoutExpired:
+        # (Some tests wait for a level, which a fault may keep from ever coming.)
+        os.killpg(tests.pid, signal.SIGKILL)
+        said, _ = tests.communicate()
+        hung = True
     current = None
-    for line in tests.stdout.splitlines():
+    for line in said.splitlines():
         running = re.match(r"\s*Running tests/(\w+)\.rs", line)
         if running:
             current = running.group(1)
         elif current in RUNG1 and re.match(r"test result: FAILED", line):
             caught.add(RUNG1[current])
-    if tests.returncode and not caught:
+    if hung:
+        caught.add(HUNG)
+    elif tests.returncode and not caught:
         caught |= set(RUNG1.values())  # a test target did not build
     binary = copy / "target" / "release" / "examples" / "ym2413-trace"
     for rung, script in (("rung 2", "rung2.sh"), ("rung 3", "rung3.sh")):
@@ -183,7 +198,7 @@ def main() -> int:
     copies = [make_copy(i, *fault[1:]) for i, fault in chosen]
     with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(judge, copies))
-    rungs = [*RUNG1.values(), "rung 2", "rung 3"]
+    rungs = [*RUNG1.values(), HUNG, "rung 2", "rung 3"]
     counts = dict.fromkeys(rungs, 0)
     unnoticed = []
     for (index, (what, *_)), (built, found) in zip(chosen, results, strict=True):
@@ -196,7 +211,7 @@ def main() -> int:
             unnoticed.append(what)
         print(f"{index:2d}. {what}: {seen}")
     print()
-    any_rung1 = sum(1 for _, (_, found) in zip(chosen, results, strict=True) if found & set(RUNG1.values()))
+    any_rung1 = sum(1 for _, (_, found) in zip(chosen, results, strict=True) if found & {*RUNG1.values(), HUNG})
     print(f"rung 1 (any test file): notices {any_rung1} of {len(chosen)} faults")
     for rung in rungs:
         print(f"{rung}: notices {counts[rung]} of {len(chosen)} faults")

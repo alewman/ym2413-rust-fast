@@ -4,8 +4,8 @@
 > **The -fast fork of [ym2413-rust](https://github.com/alewman/ym2413-rust), forked at `4df0796`
 > on 2026-12-24.** Same crate library name (`ym2413`), same outputs, checked by the same
 > `scripts/ladder.sh`; only speed may change here. Behaviour is fixed upstream, in ym2413-python
-> first. No optimisation has been made yet: until docs/status.md says otherwise, everything below
-> is ym2413-rust's own text.
+> first. What is faster, by how much, and what checks it: docs/status.md. Everything below is
+> ym2413-rust's own text, but where it speaks of this fork.
 
 > **Lineage:** ym2413-python → ym2413-rust → **ym2413-rust-fast** ·
 > fixes start in ym2413-python and flow down by merges ·
@@ -19,7 +19,7 @@ behaviour is defined, and checked to compute what it computes: the same words, s
 
 **Choose this repository** for an OPLL in a Rust program. To learn the chip, or to see what
 is known about it and on what evidence, start with ym2413-python, which has the specification
-and the record of sources. There is no speed fork of this crate.
+and the record of sources. This is the fast one; ym2413-rust is the plain one, to read.
 
 ## What works, and what does not
 

@@ -1,6 +1,36 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## This fork (ym2413-rust-fast), 2026-12-24
+
+**The quick way** (`OPLL::run_quick`; branch `vrc7-speed-2026-12-24`). `run` takes it when no test bit is set,
+the words are not kept (`trace`) and no percussion is heard: on a VRC7 always, but for its test
+register. Else every slot runs in full (`run_slot`), as in ym2413-rust. What it leaves out:
+
+- the phase step and the attenuation from volume, total level and key scaling are worked out after a
+  write, and the steps at each new vibrato position, not in every slot;
+- an envelope is looked at only when its rate's counter bits say it may move, or it just did;
+- the slots of channels that are not there cost nothing (six of a VRC7's eighteen), and the noise
+  register is shifted for all of them up to nine steps at once.
+
+`take_last()` is new: the newest sample, for a host that wants no other, without two lists made anew.
+None of this is in the state: a saved state is byte for byte ym2413-rust's.
+
+| Where | Before | After |
+| --- | ---: | ---: |
+| Desktop, a VRC7 with notes, a sample at a time, 828 samples | 229 to 238 us | 55 to 58 us: x4.1 to x4.2 on each of three code layouts |
+| New Nintendo 3DS, Lagrange Point in famicom-rust-turbo, two threads, a frame | 21.0 ms, 47.7 fps | 14.4 ms, 59.9 fps |
+
+(On the 3DS, with the FM not computed but its level still made to move: 14.3 ms.)
+
+**What checks it.** Rungs 2 and 3 keep the words, so they judge `run_slot` and never see the quick way;
+`tests/quick.rs`, in rung 1, compares the two: samples and whole state, 300 random streams on both chips,
+rhythm mode and test bits in some. At `ec18b3e`: rung 1, 132 test functions; rung 2, 96 of 96; rung 3, 40 of
+40; rung 4 @FAULTS@. Beside it, against ym2413-rust `94df223` itself: 3,000 streams, 327 million samples, the saved states
+byte for byte. (`94df223` and `4df0796`, where this fork begins, differ in comments only.)
+
+## ym2413-rust's status, to the fork
+
 Every check, its command, its count, and the commit and date it was measured. This repository
 is the Rust transcription of ym2413-python, the Python reference. Read the counts for what
 they are: each one is agreement with ym2413-python at the pin below, or with ym2413-python's
