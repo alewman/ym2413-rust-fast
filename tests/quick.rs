@@ -2,7 +2,7 @@
 //! `run_quick` against `run_slot`: a chip that keeps its words (`trace`) runs every slot in full,
 //! as the plain crate does and as rungs 2 and 3 judge it; one that does not takes the quick way
 //! where it may. The same samples and the same whole state, for random writes at random
-//! clocks. (Rungs 2 and 3 keep the words, so they never see the quick way.)
+//! clocks. (Rung 3 keeps the words throughout; rung 2 in part.)
 
 use ym2413::{DS1001, OPLL, YM2413};
 

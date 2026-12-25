@@ -77,7 +77,7 @@ FAULTS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("VRC7 reset clears the vibrato (S6)", "variants.rs", "    variant.reset_clears_vibrato = false;\n", "", False),
     ("hi-hat phases swapped (provisional, U22)", "variants.rs", "[0x2D0, 0x234, 0x034, 0x0D0]", "[0x234, 0x2D0, 0x0D0, 0x034]", False),
     ("instant attack decided later (8.13)", "opll.rs", "                if rate >= 60 {\n", "                if rate >= 64 {\n", False),
-    # The fast fork's own: the quick way (opll.rs `run_quick`), which rungs 2 and 3 do not take.
+    # The fast fork's own: the quick way (opll.rs `run_quick`), which rung 3 does not take.
     ("quick: a write that leaves the settings as worked out", "opll.rs", "        self.quick.known = false;\n        let mut address", "        let mut address", False),
     ("quick: the vibrato's position not followed", "opll.rs", "                if self.vibrato_time >> 10 != self.quick.vibrato {", "                if false {", False),
     ("quick: an envelope that moved not asked again", "opll.rs", "        self.quick.still[slot] =\n            if (self.level[slot], self.state[slot]) != before || self.state[carrier] == DAMP {\n    ", "        self.quick.still[slot] =\n            if false || self.state[carrier] == DAMP {\n    ", False),

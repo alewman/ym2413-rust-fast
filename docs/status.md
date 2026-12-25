@@ -23,10 +23,11 @@ None of this is in the state: a saved state is byte for byte ym2413-rust's.
 
 (On the 3DS, with the FM not computed but its level still made to move: 14.3 ms.)
 
-**What checks it.** Rungs 2 and 3 keep the words, so they judge `run_slot` and never see the quick way;
-`tests/quick.rs`, in rung 1, compares the two: samples and whole state, 300 random streams on both chips,
-rhythm mode and test bits in some. At `ec18b3e`: rung 1, 132 test functions; rung 2, 96 of 96; rung 3, 40 of
-40; rung 4 @FAULTS@. Beside it, against ym2413-rust `94df223` itself: 3,000 streams, 327 million samples, the saved states
+**What checks it.** Rung 2 keeps the words for part of its samples only: the others go the quick way, and are
+compared with the reference's. Rung 3 keeps them all, so it judges `run_slot`. `tests/quick.rs`, in rung 1,
+compares the two ways: samples and whole state, 300 random streams on both chips, rhythm mode and test bits in some. At `ec18b3e`: rung 1, 132 test functions; rung 2, 96 of 96; rung 3, 40 of
+40; rung 4, 43 of 43 faults, thirteen of them for the quick way (rung 2 sees eleven of those).
+Four of the 43 kept a test waiting for ever and were stopped by hand; the script has a limit since. Beside it, against ym2413-rust `94df223` itself: 3,000 streams, 327 million samples, the saved states
 byte for byte. (`94df223` and `4df0796`, where this fork begins, differ in comments only.)
 
 ## ym2413-rust's status, to the fork
