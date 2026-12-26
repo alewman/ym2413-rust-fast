@@ -220,8 +220,9 @@ pub struct OPLL {
     quick: Quick,
 }
 
-/// (Fast.) Per operator, what stands still between two writes. Two chips are equal whatever they
-/// have worked out, so these always are.
+/// (Fast.) Per operator, what stands still between two writes: for the quick way and the fast
+/// full path (`run_quick`, `run_full`). Two chips are equal whatever they have worked out, so
+/// these always are.
 #[derive(Debug, Clone)]
 struct Quick {
     known: bool,
@@ -233,12 +234,31 @@ struct Quick {
     /// The envelope is not looked at while `counter & still` is not 0: nothing would change.
     /// `ALWAYS`: at every sample; `NEVER`: until the next write.
     still: [i32; 18],
+    /// The effective rate (`effective_rate`) of each phase, worked out when the registers change
+    /// and at no other time: a write or reset is the only thing that moves a rate's steps or a
+    /// channel's block and F-number. Attack, decay, sustain's RR, key-off release (the SUS bit's
+    /// rate 5, a sustained tone's RR, else the percussive 7) and damp (12).
+    rate_attack: [i32; 18],
+    rate_decay: [i32; 18],
+    rate_sustain: [i32; 18],
+    rate_keyoff: [i32; 18],
+    rate_damp: [i32; 18],
 }
 
 /// `still` for an envelope that is looked at in every sample: no bit is set in both.
 const ALWAYS: i32 = 0;
 /// `still` for one that does not move: the counter has 24 bits, and `run_quick` keeps a 25th up.
 const NEVER: i32 = 1 << 24;
+
+/// `still` for a decay (or release) at an effective rate: while any of the counter's low
+/// `13 - rate/4` bits is set `decay_step` gives zero, and it returns 2 at every rate from 52.
+fn still_decay(rate: i32) -> i32 {
+    match rate {
+        rate @ 4..52 => (1 << (13 - (rate >> 2))) - 1,
+        52.. => ALWAYS,
+        _ => NEVER,
+    }
+}
 
 impl Default for Quick {
     fn default() -> Self {
@@ -248,6 +268,11 @@ impl Default for Quick {
             vibrato: 0,
             steady: [0; 18],
             still: [ALWAYS; 18],
+            rate_attack: [0; 18],
+            rate_decay: [0; 18],
+            rate_sustain: [0; 18],
+            rate_keyoff: [0; 18],
+            rate_damp: [0; 18],
         }
     }
 }
@@ -545,6 +570,12 @@ impl OPLL {
             self.run_quick(slots);
             return;
         }
+        // (Fast.) Everything the quick way leaves out -- rhythm mode heard on the YM2413, a test
+        // bit -- while keeping no words: the fast full path, on the same cached settings.
+        if self.trace.is_none() {
+            self.run_full(slots);
+            return;
+        }
         // (What `run_slot` moves, `quick` does not follow.)
         self.quick.known = false;
         for _ in 0..slots {
@@ -650,60 +681,323 @@ impl OPLL {
                 // waits for the carrier's end.
                 ALWAYS
             } else {
-                self.still(slot, channel)
+                self.still(slot)
             };
     }
 
-    /// While `counter & this` is not 0, `step_envelope` leaves the operator as it is: `level` and
-    /// `state` are those a step has just left alone.
-    fn still(&self, slot: usize, channel: usize) -> i32 {
-        let rate = if self.key[slot] == 0 && self.releases[slot] != 0 {
+    /// While `counter & this` is not 0, a step of the envelope leaves the operator as it is:
+    /// `level` and `state` are those a step has just left alone. Worked out from the effective
+    /// rates cached at the last write (`Quick::rate_*`), never from the registers.
+    fn still(&self, slot: usize) -> i32 {
+        if self.key[slot] == 0 && self.releases[slot] != 0 {
             if self.level[slot] == BOTTOM {
                 return NEVER;
             }
-            if (self.registers[0x20 + channel] >> 5) & 1 != 0 {
-                self.variant.sustained_release_rate
-            } else if self.sustained[slot] != 0 {
-                self.release_rate[slot]
-            } else {
-                self.variant.percussive_release_rate
-            }
+            still_decay(self.quick.rate_keyoff[slot])
         } else if self.state[slot] == ATTACK {
             // (An opportunity lasts four samples; the level moves in the first, and is so looked
             // at in the other three.)
-            let rate = self.effective_rate(slot, channel, self.attack_rate[slot]);
-            return match rate {
-                4..48 => (1 << (13 - (rate >> 2))) - 1,
+            match self.quick.rate_attack[slot] {
+                rate @ 4..48 => (1 << (13 - (rate >> 2))) - 1,
                 48..60 => ALWAYS,
                 _ => NEVER,
-            };
+            }
         } else if self.state[slot] == DECAY {
-            self.decay_rate[slot]
+            still_decay(self.quick.rate_decay[slot])
         } else if self.state[slot] == SUSTAIN {
             if self.sustained[slot] != 0 || self.level[slot] == BOTTOM {
-                return NEVER;
+                NEVER
+            } else {
+                still_decay(self.quick.rate_sustain[slot])
             }
-            self.release_rate[slot]
         } else {
-            return ALWAYS;
-        };
-        match self.effective_rate(slot, channel, rate) {
-            rate @ 4..52 => (1 << (13 - (rate >> 2))) - 1,
-            52.. => ALWAYS,
-            _ => NEVER,
+            ALWAYS
         }
     }
 
-    /// After a write: every operator's step and steady attenuation; the envelopes are asked anew.
+    /// (Fast.) `slots` slots as `run_slot` does them, for a chip that cannot go the quick way
+    /// (rhythm mode heard on the YM2413, or a test bit set) and keeps no words (`trace` None).
+    /// The quick way's cached settings are used throughout: phase steps (renewed at writes and
+    /// at each new vibrato position), steady attenuation and effective rates (renewed at
+    /// writes); the envelope is stepped only when its counter's bits say it may move or its
+    /// state just changed. The noise register is stepped one bit a slot, as `run_slot` does
+    /// (the snare and the hi-hat read it inside a sample, so it is not batched here).
+    fn run_full(&mut self, slots: u64) {
+        if !self.quick.known {
+            self.work_out();
+        }
+        let tables = tables();
+        let channels = self.variant.channels;
+        let mut left = slots;
+        while left != 0 {
+            let first = self.slot;
+            if first == 0 {
+                self.begin_sample();
+                if self.vibrato_time >> 10 != self.quick.vibrato {
+                    self.work_out_steps();
+                }
+            }
+            let end = CYCLES_PER_SAMPLE.min(first + left.min(18) as usize);
+            for (slot, &channel) in (first..end).zip(&SLOT_CHANNEL[first..end]) {
+                self.full_slot(slot, channel, channels, tables);
+            }
+            left -= (end - first) as u64;
+            if end == CYCLES_PER_SAMPLE {
+                self.slot = 0;
+                self.melody.push(self.melody_sum);
+                self.rhythm.push(self.rhythm_sum);
+                self.melody_sum = 0;
+                self.rhythm_sum = 0;
+            } else {
+                self.slot = end;
+            }
+        }
+    }
+
+    /// One slot of the full path: the envelope when it may move; the cached phase step (or none
+    /// under test bit 2); the word through the cached attenuation, with the test register's
+    /// level override (bit 0) the only rule the quick way does not have.
+    #[inline(always)]
+    fn full_slot(&mut self, slot: usize, channel: usize, channels: usize, tables: &Tables) {
+        let mut melody_word = 0;
+        let mut rhythm_word = 0;
+        if self.rhythm_mode != 0 && self.variant.rhythm_output {
+            if let Some(copy) = COPY_SLOT[slot] {
+                // Spec 11.12: each percussion word is output a second time, unchanged, in a
+                // slot of the next sample.
+                rhythm_word = self.held[copy];
+            }
+        }
+        let percussion = self.rhythm_mode != 0 && channel >= 6;
+        if channel < channels || (percussion && self.variant.rhythm_output) {
+            if (self.counter | NEVER) & self.quick.still[slot] == 0 {
+                self.full_envelope(slot, channel);
+            }
+            if self.test & 0x04 != 0 {
+                self.phase[slot] = 0; // spec 13.2 (S6): bit 2 holds every phase at zero
+            } else {
+                self.phase[slot] = (self.phase[slot] + self.quick.step[slot]) & 0x7FFFF;
+            }
+            if !percussion {
+                let word = self.melodic_word_fast(slot, channel, tables);
+                if SLOT_IS_CARRIER[slot] {
+                    melody_word = word;
+                }
+            } else {
+                let word = self.percussion_word_fast(slot, tables);
+                if slot != 12 {
+                    // the bass drum's modulator is not heard
+                    self.held[slot] = word;
+                    rhythm_word = word;
+                }
+            }
+        }
+        // Spec 11.7: the noise register is stepped once per slot.
+        let noise = self.noise;
+        self.noise = (noise >> 1) | (((noise ^ (noise >> 14)) & 1) << 22);
+        self.melody_sum += melody_word + (melody_word < 0) as i32;
+        self.rhythm_sum += rhythm_word + (rhythm_word < 0) as i32;
+    }
+
+    /// `operate`, its attenuation worked out before but for the envelope and the tremolo, and
+    /// the test register's bit 0 replacing the envelope's level by 0 (spec 13.2).
+    #[inline(always)]
+    fn full_operate(&self, slot: usize, phase: i32, tables: &Tables) -> i32 {
+        let level = if self.test & 0x01 != 0 {
+            0
+        } else {
+            self.level[slot]
+        };
+        if level >= QUIET {
+            return 0;
+        }
+        let mut attenuation = self.quick.steady[slot] + level;
+        if self.tremolo_on[slot] != 0 {
+            attenuation += self.tremolo;
+        }
+        let index = (phase ^ ((phase << 23) >> 31)) & 0xFF;
+        let x = tables.log_sin[index as usize] + (attenuation.min(BOTTOM) << 4);
+        let value = (tables.exp[((x & 0xFF) ^ 0xFF) as usize] + 1024) >> (x >> 8);
+        if phase & 0x200 == 0 {
+            value
+        } else if self.half_sine[slot] != 0 {
+            !0
+        } else {
+            !value
+        }
+    }
+
+    /// `melodic_word`, with the phase already stepped and the attenuation cached.
+    #[inline(always)]
+    fn melodic_word_fast(&mut self, slot: usize, channel: usize, tables: &Tables) -> i32 {
+        let mut phase = self.phase[slot] >> 9;
+        if !SLOT_IS_CARRIER[slot] {
+            let feedback = self.feedback[channel];
+            if feedback != 0 {
+                phase += (self.previous[channel] + self.before_previous[channel]) >> (8 - feedback);
+            }
+            let value = self.full_operate(slot, phase & 0x3FF, tables);
+            self.before_previous[channel] = self.previous[channel];
+            self.previous[channel] = value;
+            return 0;
+        }
+        phase += 2 * self.before_previous[channel];
+        self.full_operate(slot, phase & 0x3FF, tables) >> 3
+    }
+
+    /// `percussion_word`, with the phase already stepped and the attenuation cached.
+    fn percussion_word_fast(&mut self, slot: usize, tables: &Tables) -> i32 {
+        if slot == SLOT_BASS_DRUM || slot == 12 {
+            // Spec 11.5: the bass drum is an ordinary two-operator voice (channel 6).
+            return self.melodic_word_fast(slot, 6, tables);
+        }
+        let noise = self.noise & 1;
+        let phase = if slot == SLOT_TOM {
+            self.phase[slot] >> 9
+        } else if slot == SLOT_SNARE {
+            if (self.phase[slot] >> 17) & 1 != 0 {
+                if noise != 0 {
+                    PHASE_MINUS_ZERO
+                } else {
+                    PHASE_MINUS_PEAK
+                }
+            } else if noise != 0 {
+                PHASE_PLUS_PEAK
+            } else {
+                PHASE_PLUS_ZERO
+            }
+        } else if slot == SLOT_CYMBAL {
+            if self.cymbal_bit() != 0 {
+                PHASE_PLUS_PEAK
+            } else {
+                PHASE_MINUS_PEAK
+            }
+        } else {
+            self.variant.hi_hat_phases[(2 * self.cymbal_bit() + noise) as usize]
+        };
+        self.full_operate(slot, phase & 0x3FF, tables) >> 3
+    }
+
+    /// `step_envelope_cached`, and when it has to be asked again (as `quick_envelope`, with the
+    /// rhythm mode's single-operator percussion: channels 7 and 8's slots do not wait for a
+    /// carrier's damp, each resets only its own phase).
+    #[inline(never)]
+    fn full_envelope(&mut self, slot: usize, channel: usize) {
+        let before = (self.level[slot], self.state[slot]);
+        self.step_envelope_cached(slot, channel);
+        let carrier = CARRIER_SLOT[channel];
+        let single = self.rhythm_mode != 0 && channel >= 7;
+        self.quick.still[slot] = if (self.level[slot], self.state[slot]) != before
+            || (!SLOT_IS_CARRIER[slot] && !single && self.state[carrier] == DAMP)
+        {
+            // It moved: the next sample may find another state. In damp the modulator's phase
+            // waits for the carrier's end.
+            ALWAYS
+        } else {
+            self.still(slot)
+        };
+    }
+
+    /// `step_envelope` with the effective rates cached in `Quick` (renewed at every write, the
+    /// only place a rate's steps or a channel's block and F-number change). Every branch, the
+    /// damp-end phase resets and the modulator's wait for its carrier's damp are the
+    /// transcription's, statement for statement.
+    fn step_envelope_cached(&mut self, operator: usize, channel: usize) {
+        let level = self.level[operator];
+        let counter = self.counter;
+
+        if !SLOT_IS_CARRIER[operator] && !(self.rhythm_mode != 0 && channel >= 7) {
+            let carrier = CARRIER_SLOT[channel];
+            if self.key[carrier] != 0 && self.state[carrier] == DAMP && self.level[carrier] >= QUIET
+            {
+                self.phase[operator] = 0;
+            }
+        }
+
+        if self.key[operator] == 0 && self.releases[operator] != 0 {
+            let rate = self.quick.rate_keyoff[operator];
+            self.level[operator] = BOTTOM.min(level + decay_step(rate, counter));
+            return;
+        }
+
+        let mut state = self.state[operator];
+        if state == DAMP {
+            if level >= QUIET {
+                if SLOT_IS_CARRIER[operator] || (self.rhythm_mode != 0 && channel >= 7) {
+                    self.phase[operator] = 0;
+                }
+                let rate = self.quick.rate_attack[operator];
+                if rate >= 60 {
+                    self.level[operator] = 0;
+                    self.state[operator] = DECAY;
+                } else {
+                    self.state[operator] = ATTACK;
+                }
+                return;
+            }
+            let rate = self.quick.rate_damp[operator];
+            self.level[operator] = BOTTOM.min(level + decay_step(rate, counter));
+            return;
+        }
+
+        if state == ATTACK {
+            if level == 0 {
+                state = DECAY;
+                self.state[operator] = state;
+            } else {
+                let rate = self.quick.rate_attack[operator];
+                self.level[operator] = attack_step(rate, counter, level);
+                return;
+            }
+        }
+
+        if state == DECAY {
+            if level >> 3 == self.sustain_level[operator] {
+                self.state[operator] = SUSTAIN;
+            } else {
+                let rate = self.quick.rate_decay[operator];
+                self.level[operator] = BOTTOM.min(level + decay_step(rate, counter));
+                return;
+            }
+        }
+
+        if self.sustained[operator] == 0 {
+            let rate = self.quick.rate_sustain[operator];
+            self.level[operator] = BOTTOM.min(level + decay_step(rate, counter));
+        }
+    }
+
+    /// After a write: every operator's step, steady attenuation and effective envelope rates;
+    /// the envelopes are asked anew. (A write is the only thing that changes a rate's steps or
+    /// a channel's block and F-number; the key is only set by a write too.)
     #[inline(never)]
     fn work_out(&mut self) {
         self.work_out_steps();
         let tables = tables();
+        let (sustained_release, percussive_release, damp_rate) = (
+            self.variant.sustained_release_rate,
+            self.variant.percussive_release_rate,
+            self.variant.damp_rate,
+        );
         for (slot, &channel) in SLOT_CHANNEL.iter().enumerate() {
             let high = self.registers[0x20 + channel] as usize;
             let top = ((high & 1) << 3) | (self.registers[0x10 + channel] >> 5) as usize;
             self.quick.steady[slot] = self.base[slot]
                 + tables.key_scale_steps[self.key_scale[slot] as usize][(high >> 1) & 7][top];
+            self.quick.rate_attack[slot] =
+                self.effective_rate(slot, channel, self.attack_rate[slot]);
+            self.quick.rate_decay[slot] = self.effective_rate(slot, channel, self.decay_rate[slot]);
+            self.quick.rate_sustain[slot] =
+                self.effective_rate(slot, channel, self.release_rate[slot]);
+            let release = if (self.registers[0x20 + channel] >> 5) & 1 != 0 {
+                sustained_release
+            } else if self.sustained[slot] != 0 {
+                self.release_rate[slot]
+            } else {
+                percussive_release
+            };
+            self.quick.rate_keyoff[slot] = self.effective_rate(slot, channel, release);
+            self.quick.rate_damp[slot] = self.effective_rate(slot, channel, damp_rate);
         }
         self.quick.still = [ALWAYS; 18];
         self.quick.known = true;

@@ -30,6 +30,59 @@ compares the two ways: samples and whole state, 300 random streams on both chips
 Four of the 43 kept a test waiting for ever and were stopped by hand; the script has a limit since. Beside it, against ym2413-rust `94df223` itself: 3,000 streams, 327 million samples, the saved states
 byte for byte. (`94df223` and `4df0796`, where this fork begins, differ in comments only.)
 
+## The fast full path (2026-12-26)
+
+`run_full`: the path a board takes when the quick way does not apply (rhythm mode heard on the
+YM2413, or a test bit set) and no words are kept (`trace` None). With `trace` set, `run_slot`
+still runs every slot as the transcription (rung 3 and the slow side of the tests).
+
+- `src/opll.rs`: `Quick` caches the five effective rates per operator (`rate_attack`,
+  `rate_decay`, `rate_sustain`, `rate_keyoff`, `rate_damp`), worked out in `work_out` at every
+  write and reset (the only place a rate's steps or a channel's block and F-number move; keys
+  move only at writes too). `still()` and `step_envelope_cached` use them: the envelope is
+  stepped only when its counter's bits say a move is possible or its state just changed
+  (`full_envelope`, with the two-operator modulator waiting on its carrier's damp as in
+  `quick_envelope`, and the rhythm mode's single-operator channels 7 and 8 not waiting).
+  `run_full` mirrors `run_quick`'s loop: cached phase steps renewed at writes and at each new
+  vibrato position, cached steady attenuation, `full_operate` (with the test register's bit 0
+  level override), test bit 2 zeroing the phase, `melodic_word_fast` / `percussion_word_fast`
+  (bass drum as the two-operator voice of channel 6, held words and `COPY_SLOT` repeats as in
+  `run_slot`), the noise register stepped one bit a slot as `run_slot` does (not batched: the
+  snare and the hi-hat read it inside the sample; left out as asked).
+- `tests/full.rs` (new; rung 1): 300 random streams on both chips, rhythm mode, drum keys and
+  test bits in every stream, `run_full` (trace None) against `run_slot` (trace Some): the whole
+  state and the samples equal. `cargo test --release --features serde`: **134 pass** (131
+  transcribed + quick + full + save_state); fmt and clippy clean.
+- `scripts/seeded_faults.py` 43 -> **51**: eight faults for the full path, each caught by
+  `tests/full.rs` (and `quick.rs`, where the text is shared) on the dev PC: a decay uses the
+  sustain rate; damp uses the sustain rate; key-off release uses the sustain rate; the
+  modulator not waiting for the carrier's damp; test bit 2 ignored; the phase step kept across
+  a vibrato change; the snare and hi-hat read the next noise bit; the steady attenuation misses
+  the key scaling. Eight existing entries whose text now matches both paths got `every=True`
+  (the same rule broken in both), and the two still-mask entries follow the lines moved into
+  `still_decay`. Locally each of the eight is also caught by the rung 2 lockstep (29 to 49 of
+  the 96 scripts differ); rung 3 does not see them (trace kept, so `run_slot`).
+- Judge on the dev PC, with the fork's own ladder scripts and the reference ym2413-python
+  `49d8e43` in `external/ym2413-python` run under CPython 3.12 (not PyPy; Linux and PyPy are
+  stern's): rung 2 **96 of 96** traces identical (48 per variant, seed 1, 3000 steps; reference
+  55 s, this core 6 s); rung 3 **40 of 40** stream runs identical (20 streams x 2 variants;
+  reference 31 s, this core 1 s).
+- Benchmark on the dev PC (a board-shaped bench: 59,736-clock frames run in 8 pieces of 7,467
+  writes between, outputs taken once a frame; `ps-rhythm` = rhythm mode on, 9 ROM voices, drum
+  and volume writes; `rhythm-busy` = all drums and channels keyed and toggled; `test-register`
+  = `$0F` bits 0, 1, 3 cycling; `melody-quick` = the quick way; base `4796cb9` against this
+  change, 3000 frames, 8 alternating rounds pinned high priority on one core, best of 8, check
+  equal both sides `f0074d9efb00e5db`):
+
+| layout | ps-rhythm | rhythm-busy | test-register | melody-quick | total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| default | 102.46 -> 64.02 (x1.600) | 120.25 -> 78.42 (x1.533) | 110.97 -> 56.51 (x1.964) | 27.49 -> 27.47 (x1.001) | 1.0835 -> 0.6793 s **x1.595** |
+| nf5 | 103.06 -> 61.61 (x1.673) | 121.03 -> 77.33 (x1.565) | 110.27 -> 55.33 (x1.993) | 27.69 -> 27.96 (x0.990) | 1.0861 -> 0.6667 s **x1.629** |
+| nf6 | 102.48 -> 61.91 (x1.655) | 122.39 -> 77.43 (x1.581) | 111.15 -> 55.15 (x2.015) | 27.87 -> 28.02 (x0.995) | 1.0917 -> 0.6675 s **x1.636** |
+
+  The full path's 14,934 slots a frame fall from about 6.9 to 4.2 ns a slot; the quick way is
+  unchanged within noise. MEASURED on the dev PC, not stern.
+
 ## ym2413-rust's status, to the fork
 
 Every check, its command, its count, and the commit and date it was measured. This repository

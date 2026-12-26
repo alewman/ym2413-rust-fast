@@ -29,8 +29,9 @@ mode, the test register and reset. No dependencies; an optional `serde` feature 
 chip for save states. What this fork gains, with numbers: docs/status.md.
 
 **Not here.** Everything after the chip's pins (converter, filtering, mix level): the machine's.
-No other emulator or model was run or read for this crate. The quick way is for melody only: with
-percussion heard, a test bit set or the words kept, every slot runs in full. Version 0.1.0, not on crates.io: depend on it by git revision. wasm32 is untried.
+No other emulator or model was run or read for this crate. The quick way is for melody only;
+with percussion heard or a test bit set the fast full path (`run_full`) runs, and with the
+words kept (`trace`) every slot runs in the transcription (`run_slot`). Version 0.1.0, not on crates.io: depend on it by git revision. wasm32 is untried.
 
 **Not known.** This repository adds no evidence about the real chips: every check compares it
 with ym2413-python, so it is as right as the reference and no more. The reference's limits

@@ -40,6 +40,7 @@ RUNG1 = {
     "community": "rung 1 community (test_community.py)",
     "provisional": "rung 1 provisional (test_provisional.py)",
     "quick": "rung 1 quick (this fork's own: the quick way against the slow one)",
+    "full": "rung 1 full (this fork's own: the full path against the slow one)",
 }
 
 # (what is broken: the reference's own description, file, text to find, replacement, every?)
@@ -59,7 +60,7 @@ FAULTS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("modulator TL 1.5 dB a step (6.7)", "opll.rs", "self.base[modulator] = 2 * (row[2] & 0x3F) as i32;", "self.base[modulator] = 4 * (row[2] & 0x3F) as i32;", False),
     ("volume 1.5 dB a step (6.7)", "opll.rs", "self.base[carrier] = 8 * volume;", "self.base[carrier] = 4 * volume;", False),
     ("SUS release at rate 7 (8.22)", "opll.rs", "self.variant.sustained_release_rate // the SUS bit: rate 5", "self.variant.percussive_release_rate", False),
-    ("decay ends at or beyond SL (8.19)", "opll.rs", "if level >> 3 == self.sustain_level[operator] {", "if level >> 3 >= self.sustain_level[operator] {", False),
+    ("decay ends at or beyond SL (8.19)", "opll.rs", "if level >> 3 == self.sustain_level[operator] {", "if level >> 3 >= self.sustain_level[operator] {", True),
     ("phase counter 18 bits (7.2)", "opll.rs", "& 0x7FFFF", "& 0x3FFFF", True),
     ("phase step not halved (7.3)", "opll.rs", "            ((f_number * multiplier) << block) >> 1\n", "            (f_number * multiplier) << block\n", True),
     ("half sine keeps its size (6.9)", "opll.rs", "                value = 0; // spec 6.9 (measured): size zero, the sign still set\n", "", False),
@@ -68,29 +69,38 @@ FAULTS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("feedback one step weaker (6.12)", "opll.rs", "(8 - feedback)", "(9 - feedback)", True),
     # Python replaces the line with `pass`.
     ("total attenuation not clipped (6.7)", "opll.rs", "attenuation = attenuation.min(BOTTOM);", "", False),
-    ("percussion not repeated (11.12)", "opll.rs", "rhythm_word = self.held[copy];", "rhythm_word = 0;", False),
+    ("percussion not repeated (11.12)", "opll.rs", "rhythm_word = self.held[copy];", "rhythm_word = 0;", True),
     # Python tests `self.test & 0x100`, never set in a byte; a u8 cannot hold $100, so 0 here.
-    ("test bit 0 ignored (13.2)", "opll.rs", "if self.test & 0x01 != 0 {", "if self.test & 0x00 != 0 {", False),
+    ("test bit 0 ignored (13.2)", "opll.rs", "if self.test & 0x01 != 0 {", "if self.test & 0x00 != 0 {", True),
     ("damp at rate 11 (8.16)", "variants.rs", "damp_rate: 12,", "damp_rate: 11,", False),
     ("percussive release at rate 6 (8.22)", "variants.rs", "percussive_release_rate: 7,", "percussive_release_rate: 6,", False),
     ("DS1001 with nine channels (S6)", "variants.rs", "    variant.channels = 6;\n", "", False),
     ("VRC7 reset clears the vibrato (S6)", "variants.rs", "    variant.reset_clears_vibrato = false;\n", "", False),
     ("hi-hat phases swapped (provisional, U22)", "variants.rs", "[0x2D0, 0x234, 0x034, 0x0D0]", "[0x234, 0x2D0, 0x0D0, 0x034]", False),
-    ("instant attack decided later (8.13)", "opll.rs", "                if rate >= 60 {\n", "                if rate >= 64 {\n", False),
+    ("instant attack decided later (8.13)", "opll.rs", "                if rate >= 60 {\n", "                if rate >= 64 {\n", True),
     # The fast fork's own: the quick way (opll.rs `run_quick`), which rung 3 does not take.
     ("quick: a write that leaves the settings as worked out", "opll.rs", "        self.quick.known = false;\n        let mut address", "        let mut address", False),
-    ("quick: the vibrato's position not followed", "opll.rs", "                if self.vibrato_time >> 10 != self.quick.vibrato {", "                if false {", False),
+    ("quick: the vibrato's position not followed", "opll.rs", "                if self.vibrato_time >> 10 != self.quick.vibrato {", "                if false {", True),
     ("quick: an envelope that moved not asked again", "opll.rs", "        self.quick.still[slot] =\n            if (self.level[slot], self.state[slot]) != before || self.state[carrier] == DAMP {\n    ", "        self.quick.still[slot] =\n            if false || self.state[carrier] == DAMP {\n    ", False),
     ("quick: the modulator not waiting for the carrier's damp", "opll.rs", "        self.quick.still[slot] =\n            if (self.level[slot], self.state[slot]) != before || self.state[carrier] == DAMP {\n    ", "        self.quick.still[slot] =\n            if (self.level[slot], self.state[slot]) != before || false {\n    ", False),
-    ("quick: a decay looked at half as often", "opll.rs", "            rate @ 4..52 => (1 << (13 - (rate >> 2))) - 1,", "            rate @ 4..52 => (1 << (14 - (rate >> 2))) - 1,", False),
-    ("quick: the fast decays never looked at", "opll.rs", "            52.. => ALWAYS,", "            52.. => NEVER,", False),
+    ("quick: a decay looked at half as often", "opll.rs", "        rate @ 4..52 => (1 << (13 - (rate >> 2))) - 1,", "        rate @ 4..52 => (1 << (14 - (rate >> 2))) - 1,", False),
+    ("quick: the fast decays never looked at", "opll.rs", "        52.. => ALWAYS,", "        52.. => NEVER,", False),
     ("quick: ten steps of the noise at once", "opll.rs", "            let n = left.min(9);", "            let n = left.min(10);", False),
     ("quick: the tremolo left out", "opll.rs", "        if self.tremolo_on[slot] != 0 {\n            attenuation += self.tremolo;\n        }\n        // (The second", "        // (The second", False),
-    ("quick: the half sine's sign lost", "opll.rs", "            !0\n        } else {\n            !value", "            0\n        } else {\n            !value", False),
+    ("quick: the half sine's sign lost", "opll.rs", "            !0\n        } else {\n            !value", "            0\n        } else {\n            !value", True),
     ("quick: test bits ignored", "opll.rs", "        if self.test == 0\n            && self.trace.is_none()", "        if self.trace.is_none()", False),
     ("quick: rhythm mode taken for melody", "opll.rs", "            && (self.rhythm_mode == 0\n                || (self.variant.channels <= 6 && !self.variant.rhythm_output))", "            && self.variant.channels <= 9", False),
     ("quick: the settings kept over slots run in full", "opll.rs", "        // (What `run_slot` moves, `quick` does not follow.)\n        self.quick.known = false;\n", "", False),
     ("quick: the newest sample taken from the front", "opll.rs", "self.melody.last().copied().zip(self.rhythm.last().copied())", "self.melody.first().copied().zip(self.rhythm.first().copied())", False),
+    # The fast fork's own: the fast full path (`run_full`), for rhythm mode and test bits.
+    ("full: a decay uses the sustain rate", "opll.rs", "let rate = self.quick.rate_decay[operator];", "let rate = self.quick.rate_sustain[operator];", False),
+    ("full: damp uses the sustain rate", "opll.rs", "let rate = self.quick.rate_damp[operator];", "let rate = self.quick.rate_sustain[operator];", False),
+    ("full: key-off release uses the sustain rate", "opll.rs", "let rate = self.quick.rate_keyoff[operator];", "let rate = self.quick.rate_sustain[operator];", False),
+    ("full: the modulator not waiting for the carrier's damp", "opll.rs", "            || (!SLOT_IS_CARRIER[slot] && !single && self.state[carrier] == DAMP)\n", "            || false\n", False),
+    ("full: test bit 2 ignored", "opll.rs", "            if self.test & 0x04 != 0 {\n                self.phase[slot] = 0; // spec 13.2 (S6): bit 2 holds every phase at zero\n            } else {\n                self.phase[slot] = (self.phase[slot] + self.quick.step[slot]) & 0x7FFFF;\n            }\n", "            self.phase[slot] = (self.phase[slot] + self.quick.step[slot]) & 0x7FFFF;\n", False),
+    ("full: the phase step kept across a vibrato change", "opll.rs", "                if self.vibrato_time >> 10 != self.quick.vibrato {\n                    self.work_out_steps();\n                }\n            }\n            let end = CYCLES_PER_SAMPLE.min(first + left.min(18) as usize);\n            for (slot, &channel) in (first..end).zip(&SLOT_CHANNEL[first..end]) {\n                self.full_slot(slot, channel, channels, tables);", "                if false {\n                    self.work_out_steps();\n                }\n            }\n            let end = CYCLES_PER_SAMPLE.min(first + left.min(18) as usize);\n            for (slot, &channel) in (first..end).zip(&SLOT_CHANNEL[first..end]) {\n                self.full_slot(slot, channel, channels, tables);", False),
+    ("full: the snare and hi-hat read the next noise bit", "opll.rs", "        let noise = self.noise & 1;\n        let phase = if slot == SLOT_TOM {", "        let noise = ((self.noise ^ (self.noise >> 14)) >> 1) & 1;\n        let phase = if slot == SLOT_TOM {", False),
+    ("full: the steady attenuation misses the key scaling", "opll.rs", "        let mut attenuation = self.quick.steady[slot] + level;\n        if self.tremolo_on[slot] != 0 {\n            attenuation += self.tremolo;\n        }\n        let index = (phase", "        let mut attenuation = self.base[slot] + level;\n        if self.tremolo_on[slot] != 0 {\n            attenuation += self.tremolo;\n        }\n        let index = (phase", False),
 )  # fmt: skip
 
 
